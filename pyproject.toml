@@ -1,6 +1,6 @@
 [project]
 name = "phytoworks"
-version = "0.1.3"
+version = "0.1.4"
 description = "PhytoWorks operator SDK and pws CLI"
 readme = "README.md"
 requires-python = ">=3.12"

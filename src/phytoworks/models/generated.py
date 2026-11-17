@@ -201,7 +201,7 @@ exist here.  Inline objects were hoisted under these names:
   SpotTag <- Spot.tags[]
 
 Generator: datamodel-code-generator 0.76.1
-Artifact SHA-256: 512ceacca08c3ca3158df48829def6217c2e7d074dd6ab877e0bc5aa46779f85
+Artifact SHA-256: cd14616a7ee3df49887db6629dc5534c666c6f2677f9df4210739fb5d37b677f
 Allowlist: scripts/model-allowlist.json
 Allowlist SHA-256: a66174e43bc3c1e641cfbff48997c4fbb0c156b12d2424bc666d9b8537e10dd4
 Body SHA-256: c780ff31c56668808f557658e8de827e70c0cd0a6d779fbbf88f1e6b0b3c9142

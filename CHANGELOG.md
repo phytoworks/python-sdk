@@ -7,10 +7,27 @@ All notable changes to `phytoworks` (the Python SDK and the `pws` command line t
 - A change that can break existing code or scripts raises the second number (0.1.x to 0.2.0).
 - A fix raises the third number (0.1.2 to 0.1.3).
 - While the major version is 0, commands and the Python API can change between releases. Pin an exact version when you
-  install, for example `pip install phytoworks==0.1.3`, and read this file before you move to a new one.
+  install, for example `pip install phytoworks==0.1.4`, and read this file before you move to a new one.
 - CPython 3.12 or newer is required. Linux and macOS are supported; native Windows works but is not yet officially
   verified. On a Raspberry Pi OS image that ships Python 3.11, install a newer interpreter with
   `uv python install 3.12`.
+
+## 0.1.4
+
+### Added
+
+- `pws data media download` can select captures instead of naming asset ids: `--spot`, `--device`, `--since` and
+  `--until` (the capture's creation time) pick the captures, and `--modality` keeps only that modality's assets of
+  them or of one `--capture`. `--modality` alone is refused, because it would read every capture.
+
+### Changed
+
+- A rate-limited request (HTTP 429) is waited for only when Hub asks for 60 seconds or less. A longer `Retry-After`
+  fails at once with `RateLimitError`; its `retry_after` says how many seconds to wait. Before, the SDK slept for
+  whatever Hub asked, which could be hours for a daily limit.
+- `pws data media download` stops at the first asset that stays rate limited instead of trying the rest. The files
+  already saved stay, and stderr says how many assets were not tried and when to run the command again. Other
+  failures still report that asset and go on with the next one.
 
 ## 0.1.3
 

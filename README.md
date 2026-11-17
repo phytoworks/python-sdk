@@ -10,20 +10,20 @@ officially verified.
 Install the Python package or the CLI:
 
 ```bash
-pip install phytoworks==0.1.3
-uv tool install phytoworks==0.1.3
+pip install phytoworks==0.1.4
+uv tool install phytoworks==0.1.4
 ```
 
 Optional features are installed as extras:
 
 ```bash
-pip install 'phytoworks[pandas]==0.1.3'  # telemetry DataFrames
-pip install 'phytoworks[zarr]==0.1.3'     # array and Zarr media
-pip install 'phytoworks[device]==0.1.3'   # Device.listen() MQTT receive loop
+pip install 'phytoworks[pandas]==0.1.4'  # telemetry DataFrames
+pip install 'phytoworks[zarr]==0.1.4'     # array and Zarr media
+pip install 'phytoworks[device]==0.1.4'   # Device.listen() MQTT receive loop
 ```
 
 For a Python project managed by uv, add the base package or the needed extras
-with `uv add`, for example `uv add 'phytoworks[zarr]==0.1.3'`.
+with `uv add`, for example `uv add 'phytoworks[zarr]==0.1.4'`.
 
 ## Quickstart
 
@@ -68,6 +68,7 @@ pws auth whoami
 pws --json edge spots list
 pws data captures list --spot <spot-id> --since 7d
 pws data media download <asset-id> --dest ./downloads
+pws data media download --spot <spot-id> --modality FLUORESCENCE --since 2026-10-01 --until 2026-10-31T23:59:59Z --dest ./cf
 pws edge actions describe <action-name> --spot <spot-id>
 pws edge actions run <action-name> --spot <spot-id> --params '{"duration":120}' --device <device-id>
 ```
@@ -102,6 +103,22 @@ do not appear in `pws --help`.
 | 9 | provisioning_unknown | `pws edge provisioning check` could not decide. |
 | 10 | approval_pending | A person must approve the request in Phenos; nothing started. |
 
+## Rate limits
+
+Hub limits how often requests arrive, and the limits are Hub settings that can change. Today each public IP address
+may call one route about 100 times a minute; a route with an id in its path, such as one asset's download address,
+counts separately for every id. Hub can also limit each person's CLI login by plan, summed over every route.
+
+A filtered `pws data media download` reads the matching captures 100 to a page, one request per page, then asks for
+each asset's download address once. The file itself comes from object storage and is not counted. Narrow a large
+selection with `--spot`, `--modality`, `--since` and `--until`.
+
+When Hub answers HTTP 429, the SDK waits as long as its `Retry-After` says, up to 60 seconds, and retries twice,
+printing each wait on stderr. A longer `Retry-After` is not waited for: the request fails at once. A request that
+fails this way is reported with `retry_after=<seconds>` and exits 1; in Python it raises `RateLimitError`, whose
+`retry_after` holds the same number. A download stops at that asset, keeps the files already saved, and prints how
+many assets it did not try and when to run the command again.
+
 ## Device integrations
 
 `phytoworks.device.Device` is a separate device persona. It takes a DEVICE key
@@ -130,7 +147,7 @@ or `~/.agents/skills/` to use it, and invoke it by name, `/pws-onboarding` or
 To install both skills for Claude Code and Codex without copying folders by hand:
 
 ```bash
-npx skills add phytoworks/python-sdk#v0.1.3
+npx skills add phytoworks/python-sdk#v0.1.4
 ```
 
 ## Documentation

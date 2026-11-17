@@ -47,7 +47,7 @@ from ._media_shared import (
 )
 from ._multiband import MultibandData
 from ._scalar_policy import depth_policy
-from ._transport import AsyncTransport, Page, ProgressCallback, Transport
+from ._transport import MAX_RATE_LIMIT_WAIT, AsyncTransport, Page, ProgressCallback, Transport
 from .actions import ResolvedAction, resolve_action
 from .auth import ApiKeyCredential, Credential, SessionCredential
 from .config import DEFAULT_BASE_URL, Config, DeviceJwtStore
@@ -76,6 +76,7 @@ from .models import (
     CaptureSession,
     CaptureSessionDetail,
     CaptureSessionDetailMedia,
+    CaptureSessionMedia,
     CompleteImageUploadResponse,
     Component,
     CreatedSpot,
@@ -349,7 +350,7 @@ def _manual_retry_delay(exc: PWSError, attempt: int) -> float | None:
     if attempt >= 2 or not _outcome_unknown(exc):
         return None
     if isinstance(exc, RateLimitError) and exc.retry_after is not None:
-        return float(exc.retry_after)
+        return float(exc.retry_after) if exc.retry_after <= MAX_RATE_LIMIT_WAIT else None
     return 0.25 * (2.0**attempt)
 
 
@@ -1049,10 +1050,28 @@ class CaptureResource:
         device: str | None = None,
         status: str | None = None,
         since: str | datetime | timedelta | None = None,
+        until: str | datetime | timedelta | None = None,
+        modality: str | None = None,
         page: int | None = None,
         limit: int | None = None,
     ) -> Page[CaptureSession]:
-        params = _capture_params(spot=spot, device=device, status=status, since=since, page=page, limit=limit)
+        """List capture sessions.
+
+        ``since`` and ``until`` bound the session's creation time, both inclusive; each takes a window such as
+        ``"30d"``, an ISO timestamp, a ``timedelta`` or a ``datetime``. ``modality`` keeps the sessions that hold a
+        finished asset of that modality; a kept session's ``media`` still lists every asset it holds.
+        """
+
+        params = _capture_params(
+            spot=spot,
+            device=device,
+            status=status,
+            since=since,
+            until=until,
+            modality=modality,
+            page=page,
+            limit=limit,
+        )
         return self._client._page_request(_operation(Route.CAPTURES), params=params, total_limit=limit)
 
     def get(self, identifier: str) -> CaptureSessionHandle:
@@ -2403,10 +2422,28 @@ class AsyncCaptureResource:
         device: str | None = None,
         status: str | None = None,
         since: str | datetime | timedelta | None = None,
+        until: str | datetime | timedelta | None = None,
+        modality: str | None = None,
         page: int | None = None,
         limit: int | None = None,
     ) -> Page[CaptureSession]:
-        params = _capture_params(spot=spot, device=device, status=status, since=since, page=page, limit=limit)
+        """List capture sessions.
+
+        ``since`` and ``until`` bound the session's creation time, both inclusive; each takes a window such as
+        ``"30d"``, an ISO timestamp, a ``timedelta`` or a ``datetime``. ``modality`` keeps the sessions that hold a
+        finished asset of that modality; a kept session's ``media`` still lists every asset it holds.
+        """
+
+        params = _capture_params(
+            spot=spot,
+            device=device,
+            status=status,
+            since=since,
+            until=until,
+            modality=modality,
+            page=page,
+            limit=limit,
+        )
         return await self._client._page_request(_operation(Route.CAPTURES), params=params, total_limit=limit)
 
     async def get(self, identifier: str) -> AsyncCaptureSessionHandle:
@@ -3127,6 +3164,8 @@ def _capture_params(
     device: str | None = None,
     status: str | None = None,
     since: str | datetime | timedelta | None = None,
+    until: str | datetime | timedelta | None = None,
+    modality: str | None = None,
     page: int | None = None,
     limit: int | None = None,
     latest: bool = False,
@@ -3140,10 +3179,36 @@ def _capture_params(
         params["status"] = status
     if since is not None:
         params["createdAfter"] = _since_to_iso(since)
+    if until is not None:
+        params["createdBefore"] = _since_to_iso(until)
+    if modality is not None:
+        params["hasModality"] = modality
     if latest:
         params["sortBy"] = "createdAt"
         params["sortOrder"] = "desc"
     return params
+
+
+def _capture_media(
+    client: PWS,
+    *,
+    spot: str | None,
+    device: str | None,
+    since: str | datetime | timedelta | None,
+    until: str | datetime | timedelta | None,
+    modality: str | None,
+) -> list[CaptureSessionMedia]:
+    """The assets of every matching capture, of ``modality`` only when it is given; the whole listing is read first.
+
+    Captures are walked newest created first, so an unset start time never ties the order, and 100 to a page, the
+    fewest requests. ``modality`` also skips captures without a finished asset of it.
+    """
+
+    params = _capture_params(
+        spot=spot, device=device, since=since, until=until, modality=modality, limit=MAX_PAGE_SIZE, latest=True
+    )
+    sessions = client._page_request(_operation(Route.CAPTURES), params=params)
+    return [item for session in sessions for item in session.media if modality in (None, item.modality)]
 
 
 def _media_params(

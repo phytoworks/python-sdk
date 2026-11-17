@@ -160,6 +160,18 @@ def _rate_limited(delay: float) -> float:
     return delay
 
 
+MAX_RATE_LIMIT_WAIT = 60.0
+"""The longest 429 wait the SDK sleeps through. Hub's per-minute limits ask for 60 s at most; a longer
+``Retry-After`` is a daily limit, so the request fails at once with ``RateLimitError.retry_after`` set."""
+
+
+def _rate_limit_wait(retry_after: float | None, fallback: float) -> float | None:
+    """Seconds to wait before retrying a 429, or None when Hub asks for more than the SDK waits."""
+
+    delay = retry_after if retry_after is not None else fallback
+    return None if delay > MAX_RATE_LIMIT_WAIT else delay
+
+
 def _parse_retry_after(value: str | None) -> float | None:
     if value is None:
         return None
@@ -368,8 +380,8 @@ class Transport:
                 continue
             if response.status_code == 429:
                 retry_after = _parse_retry_after(response.headers.get("Retry-After"))
-                if _is_retryable_method(method) and attempt < self.max_retries:
-                    delay = retry_after if retry_after is not None else self.retry_backoff * (2**attempt)
+                delay = _rate_limit_wait(retry_after, self.retry_backoff * (2**attempt))
+                if _is_retryable_method(method) and attempt < self.max_retries and delay is not None:
                     self.ensure_time_for(delay)
                     time.sleep(_rate_limited(delay))
                     continue
@@ -597,10 +609,9 @@ class AsyncTransport:
                 continue
             if response.status_code == 429:
                 retry_after = _parse_retry_after(response.headers.get("Retry-After"))
-                if _is_retryable_method(method) and attempt < self.max_retries:
-                    await _async_sleep(
-                        _rate_limited(retry_after if retry_after is not None else self.retry_backoff * (2**attempt))
-                    )
+                delay = _rate_limit_wait(retry_after, self.retry_backoff * (2**attempt))
+                if _is_retryable_method(method) and attempt < self.max_retries and delay is not None:
+                    await _async_sleep(_rate_limited(delay))
                     continue
             if _is_retryable_method(method) and response.status_code >= 500 and attempt < self.max_retries:
                 await self._sleep(attempt)
@@ -786,7 +797,8 @@ def _stream_retry_delay(
         return None
     if response.status_code == 429:
         retry_after = _parse_retry_after(response.headers.get("Retry-After"))
-        return _rate_limited(retry_after if retry_after is not None else backoff * (2.0**attempt))
+        delay = _rate_limit_wait(retry_after, backoff * (2.0**attempt))
+        return None if delay is None else _rate_limited(delay)
     if response.status_code >= 500:
         return backoff * (2.0**attempt)
     return None

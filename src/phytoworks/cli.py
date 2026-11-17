@@ -60,9 +60,22 @@ from .errors import (
     TransportError,
     UnknownAction,
 )
-from .facade import MAX_PAGE_SIZE, PWS, IssuedAccessKey, _outcome_unknown, _prepare_download_directory
+from .facade import (
+    MAX_PAGE_SIZE,
+    PWS,
+    IssuedAccessKey,
+    _capture_media,
+    _outcome_unknown,
+    _prepare_download_directory,
+    _since_to_iso,
+)
 from .models import SpotStructure
-from .models.generated import SpotStructureDeviceAction, SpotStructureDeviceComponentAction
+from .models.generated import (
+    CaptureSessionDetailMedia,
+    CaptureSessionMedia,
+    SpotStructureDeviceAction,
+    SpotStructureDeviceComponentAction,
+)
 from .phenos import (
     SESSION_USAGE,
     PhenosGroup,
@@ -592,6 +605,15 @@ def _report(error: PWSError, *, subject: str | None = None) -> int:
     message = _error_text(error) if subject is None else f"{subject}: {_error_text(error)}"
     _console(stderr=True).print(f"[red]error:[/red] {escape(message)}", highlight=False, soft_wrap=True)
     return exit_code_for(error)
+
+
+def _report_rate_limit_stop(untried: int, retry_after: float | None) -> None:
+    when = "later" if retry_after is None else f"in {retry_after:g}s"
+    _console(stderr=True).print(
+        f"[red]stopped:[/red] rate limited; {untried} asset(s) not tried. Run the command again {when}.",
+        highlight=False,
+        soft_wrap=True,
+    )
 
 
 def _read_identifier(value: str) -> str:
@@ -1946,6 +1968,28 @@ def doctor(ctx: typer.Context) -> None:
 # captures
 # ---------------------------------------------------------------------------
 
+_CREATED_SINCE_HELP = (
+    'Captures created at or after: a window such as "30d" or an ISO timestamp (a bare date is 00:00 UTC).'
+)
+_CREATED_UNTIL_HELP = (
+    'Captures created at or before: a window such as "7d" (that long ago) or an ISO timestamp '
+    "(a bare date is 00:00 UTC)."
+)
+
+
+def _check_creation_window(**bounds: str | None) -> None:
+    """Refuse an unreadable ``--since``/``--until`` as a usage error, before any request or directory exists."""
+
+    for name, value in bounds.items():
+        if value is None:
+            continue
+        try:
+            _since_to_iso(value)
+        except ValueError:
+            raise typer.BadParameter(
+                'use a window such as "30d" or an ISO timestamp such as 2026-10-31T00:00:00Z', param_hint=f"--{name}"
+            ) from None
+
 
 @captures_app.command("list")
 def captures_list(
@@ -1955,18 +1999,30 @@ def captures_list(
     status: Annotated[
         str | None, typer.Option("--status", help="PLANNED|IN_PROGRESS|COMPLETED|FAILED|CANCELLED")
     ] = None,
-    since: Annotated[
-        str | None, typer.Option("--since", help='Window such as "30d", "12h", or an ISO timestamp.')
+    since: Annotated[str | None, typer.Option("--since", help=_CREATED_SINCE_HELP)] = None,
+    until: Annotated[str | None, typer.Option("--until", help=_CREATED_UNTIL_HELP)] = None,
+    modality: Annotated[
+        str | None, typer.Option("--modality", help="Only captures holding a finished asset of this modality.")
     ] = None,
     limit: Annotated[int | None, typer.Option("--limit", min=1)] = None,
     page: Annotated[int | None, typer.Option("--page", min=1)] = None,
 ) -> None:
-    """List captures, optionally by spot, device, status or time window."""
+    """List captures, optionally by spot, device, status, modality or creation time."""
 
     context = _listing_context(ctx, page=page, limit=limit)
+    _check_creation_window(since=since, until=until)
 
     def action(client: PWS) -> None:
-        result = client.captures.list(spot=spot, device=device, status=status, since=since, limit=limit, page=page)
+        result = client.captures.list(
+            spot=spot,
+            device=device,
+            status=status,
+            since=since,
+            until=until,
+            modality=modality,
+            limit=limit,
+            page=page,
+        )
         emit_listing(context, result, columns=CAPTURE_COLUMNS, limit=limit, page=page)
 
     _run(context, action)
@@ -2079,41 +2135,50 @@ def media_upload(
 @media_app.command("download")
 def media_download(
     ctx: typer.Context,
-    asset: Annotated[list[str] | None, typer.Argument(help="Media asset ids (omit with --capture).")] = None,
+    asset: Annotated[
+        list[str] | None, typer.Argument(help="Media asset ids (omit with --capture or a filter).")
+    ] = None,
     capture: Annotated[str | None, typer.Option("--capture", help="Download every asset of a capture.")] = None,
+    spot: Annotated[str | None, typer.Option("--spot", help="Captures of this spot.")] = None,
+    device: Annotated[str | None, typer.Option("--device", help="Captures of this device.")] = None,
+    modality: Annotated[
+        str | None, typer.Option("--modality", help="Only assets of this modality, e.g. FLUORESCENCE.")
+    ] = None,
+    since: Annotated[str | None, typer.Option("--since", help=_CREATED_SINCE_HELP)] = None,
+    until: Annotated[str | None, typer.Option("--until", help=_CREATED_UNTIL_HELP)] = None,
     dest: Annotated[
         Path, typer.Option("--dest", help="Target directory; created when missing.", file_okay=False)
     ] = Path("."),
 ) -> None:
     """Download assets; prints ``{"id","path","bytes"}`` per asset under --json/--jsonl, paths under -q.
 
+    Name assets by id, take a ``--capture``, or select captures with ``--spot``, ``--device``, ``--since`` and
+    ``--until`` (the capture's creation time). ``--modality`` keeps only that modality's assets of the chosen
+    captures. Only assets that belong to a capture can be selected this way.
+
     A failed asset is reported (``{"id","error"}`` under --json/--jsonl) and the rest are still tried; the command
-    then exits with the first failure's code.
+    then exits with the first failure's code. A rate limit (HTTP 429) that outlasts the SDK's retries stops the
+    command instead: the assets after it are not tried, and stderr says how many and when to run it again.
     """
 
     context: CliContext = ctx.obj
-    if not asset and capture is None:
-        raise typer.BadParameter("pass at least one asset id or --capture")
+    selection = {"spot": spot, "device": device, "since": since, "until": until}
+    selects = any(value is not None for value in selection.values())
+    if asset and (selects or modality is not None):
+        raise typer.BadParameter("asset ids take no filter; pass the ids alone or the filters alone")
+    if capture is not None and selects:
+        raise typer.BadParameter("--capture takes only --modality; --spot, --device, --since and --until pick captures")
+    if not asset and capture is None and not selects:
+        raise typer.BadParameter(
+            "pass at least one asset id, --capture, or one of --spot, --device, --since, --until "
+            "(--modality alone would read every capture)"
+        )
+    _check_creation_window(since=since, until=until)
 
     def action(client: PWS) -> None:
         directory = _prepare_download_directory(dest)
-        # A capture's listing already carries each asset's format, so it needs no per-asset metadata read.
-        targets: list[tuple[str, str | None]] = [(identifier, None) for identifier in asset or []]
-        if capture is not None:
-            targets.extend((item.id, item.format) for item in client.captures.get(capture).media)
-        rows: list[dict[str, object]] = []
-        failed: int | None = None
-        for identifier, asset_format in targets:
-            try:
-                row = _download_one(client, context, identifier, directory, asset_format=asset_format)
-            except PWSError as exc:
-                # One failed asset neither hides the files already saved nor skips the rest.
-                code = _report(exc, subject=identifier)
-                failed = code if failed is None else failed
-                row = {"id": identifier, "error": _error_text(exc)}
-            rows.append(row)
-            if context.mode is not OutputMode.JSON:
-                _emit_download_row(context, row)
+        targets = _download_targets(client, asset or [], capture, selection if selects else None, modality)
+        rows, failed = _download_each(client, context, targets, directory)
         if context.mode is OutputMode.JSON:
             typer.echo(render_json({"items": rows}))
         if failed is not None:
@@ -2226,6 +2291,65 @@ def media_download_array(
         )
 
     _run(context, action)
+
+
+def _download_targets(
+    client: PWS,
+    assets: list[str],
+    capture: str | None,
+    selection: dict[str, str | None] | None,
+    modality: str | None,
+) -> list[tuple[str, str | None]]:
+    """The ``(id, format)`` pairs to download: the named ids, then the media of one capture or of the selected ones.
+
+    A capture listing carries each asset's format, so no asset needs its own metadata read.
+    """
+
+    targets: list[tuple[str, str | None]] = [(identifier, None) for identifier in assets]
+    if capture is not None:
+        media: list[CaptureSessionMedia] | list[CaptureSessionDetailMedia] = client.captures.get(capture).media
+    elif selection is not None or modality is not None:
+        selection = selection or {}
+        media = _capture_media(
+            client,
+            spot=selection.get("spot"),
+            device=selection.get("device"),
+            since=selection.get("since"),
+            until=selection.get("until"),
+            modality=modality,
+        )
+    else:
+        return targets
+    # dict.fromkeys keeps the first of a row that offset paging repeats.
+    targets.extend(dict.fromkeys((item.id, item.format) for item in media if modality in (None, item.modality)))
+    return targets
+
+
+def _download_each(
+    client: PWS, context: CliContext, targets: list[tuple[str, str | None]], directory: Path
+) -> tuple[list[dict[str, object]], int | None]:
+    """Download every target, printing each as it finishes; returns the rows and the first failure's exit code."""
+
+    rows: list[dict[str, object]] = []
+    failed: int | None = None
+    for identifier, asset_format in targets:
+        rate_limited: RateLimitError | None = None
+        try:
+            row = _download_one(client, context, identifier, directory, asset_format=asset_format)
+        except PWSError as exc:
+            # One failed asset neither hides the files already saved nor skips the rest.
+            code = _report(exc, subject=identifier)
+            failed = code if failed is None else failed
+            row = {"id": identifier, "error": _error_text(exc)}
+            rate_limited = exc if isinstance(exc, RateLimitError) else None
+        rows.append(row)
+        if context.mode is not OutputMode.JSON:
+            _emit_download_row(context, row)
+        if rate_limited is not None:
+            # The limit that refused this asset refuses the next ones too; asking again only spends the quota.
+            _report_rate_limit_stop(len(targets) - len(rows), rate_limited.retry_after)
+            break
+    return rows, failed
 
 
 def _download_one(
