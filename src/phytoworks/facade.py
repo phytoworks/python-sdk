@@ -1433,7 +1433,8 @@ class MediaResource:
         """Upload a 2D array as a Zarr v3 asset of ``modality`` with one scoped grant.
 
         DEPTH takes the raw array and an explicit descriptor (the remaining
-        keyword arguments). THERMAL takes float degC only, stored as native
+        keyword arguments); without ``unit`` Hub stores the field with no unit
+        rather than assuming metres. THERMAL takes float degC only, stored as native
         uint16 centi-kelvin with Hub's policy descriptor; integer input is
         refused. MULTISPECTRAL takes an ordered list of :class:`BandInput` (the
         list order is the band order) with ``radiometric_level`` and, above

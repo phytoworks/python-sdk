@@ -2187,13 +2187,25 @@ def media_download(
     _run(context, action)
 
 
+def _note_depth_without_unit(modality: str, unit: str | None) -> None:
+    """Say on stderr that Hub stores a DEPTH array with no unit when none was named."""
+
+    if unit is None and modality.upper() == "DEPTH":
+        typer.echo("note: no --unit given; the DEPTH asset is stored without a unit", err=True)
+
+
 @media_app.command("upload-array")
 def media_upload_array(
     ctx: typer.Context,
     file: Annotated[Path, typer.Argument(exists=True, file_okay=True, dir_okay=False, readable=True)],
     modality: Annotated[str, typer.Option("--modality", help="Array modality, e.g. DEPTH.")],
     capture: Annotated[str, typer.Option("--capture", help="Capture id.")],
-    unit: Annotated[str | None, typer.Option("--unit", help="Physical distance unit (m or mm).")] = None,
+    unit: Annotated[
+        str | None,
+        typer.Option(
+            "--unit", help="Physical distance unit (m, cm or mm); omitted, the asset is stored without a unit."
+        ),
+    ] = None,
     scale: Annotated[float | None, typer.Option("--scale", help="Physical = raw * scale + offset.")] = None,
     offset: Annotated[float | None, typer.Option("--offset")] = None,
     no_data: Annotated[float | None, typer.Option("--no-data", help="Raw no-data value.")] = None,
@@ -2250,6 +2262,7 @@ def media_upload_array(
             intrinsics=camera,
             source_sensor=source_sensor,
         )
+        _note_depth_without_unit(modality, unit)
         if context.mode in (OutputMode.QUIET, OutputMode.TABLE):
             typer.echo(result.media_asset_id)
         else:

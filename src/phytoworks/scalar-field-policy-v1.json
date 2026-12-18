@@ -19,13 +19,15 @@
       ],
       "allowedUnits": [
         "m",
-        "mm"
+        "cm",
+        "mm",
+        ""
       ],
       "defaultColormap": "viridis",
       "defaultNoData": null,
       "defaultOffset": 0,
       "defaultScale": 1,
-      "defaultUnit": "m",
+      "defaultUnit": "",
       "fieldName": "depth",
       "representation": "scalarField",
       "zarrArrayName": "scalar"
@@ -69,6 +71,6 @@
       "representation": "scalarField"
     }
   },
-  "sourceSha256": "038c9145da69c91309f6b91fe654598471418794fb34a73cedd9737a183be5e8",
+  "sourceSha256": "40d3472268c9acb2a5983f9f7a6c7d3daae6655e031311cf08deae6a8ec1697b",
   "version": 1
 }

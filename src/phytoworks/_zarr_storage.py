@@ -415,12 +415,12 @@ def _field(payload: Mapping[str, object], key: str, modality: str) -> str:
 
 
 def public_endpoint(endpoint: str, thumbnail_url: str, bucket: str) -> str:
-    """Use the Hub's public MinIO presign origin when its storage origin is internal."""
+    """Use the Hub's public local S3 presign origin when its storage origin is internal."""
 
     signed = urlsplit(thumbnail_url)
     internal = urlsplit(endpoint)
     if signed.scheme in ("http", "https") and signed.netloc and signed.path.startswith(f"/{bucket}/"):
-        if internal.hostname == "minio" or internal.hostname == "localhost":
+        if internal.hostname == "s3" or internal.hostname == "localhost":
             return f"{signed.scheme}://{signed.netloc}"
     return endpoint
 

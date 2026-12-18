@@ -11,7 +11,7 @@ import typer
 
 from .phenos import read_stdin_args, run_generated_command
 
-REGISTRY_SHA256 = "520354e2a28b1099c99cfcf2b2ea870a64f8f5c677a3861c0fc3c6770140c415"
+REGISTRY_SHA256 = "24e71bd05ca6be2fc2a6764678ba90dc0c911b2fdf7660685752135c33a9ef8d"
 OPERATION_SPECS = [
     {
         "id": "phenos_annotation_list",
@@ -835,7 +835,7 @@ OPERATION_SPECS = [
     {
         "id": "sandbox_bash",
         "version": 1,
-        "description": "Run one bash command in the analysis sandbox (no network). inputs/ holds the selected data; files saved in outputs/ are stored as results. Output is cut to 8 KiB (head and tail). A .csv in outputs/ is not kept (invalid_content) when a text cell starts with =, +, - or @; start such a cell with '. Leave numbers such as -3.5, +0.2 and a lone - as they are: only text cells get the '.",
+        "description": "Run one bash command in the analysis sandbox (no network). inputs/ holds the selected data; files saved in outputs/ are stored as results. Output over 7,168 bytes keeps its first and last 3,584 bytes. A .csv in outputs/ is not kept (invalid_content) when a text cell starts with =, +, - or @; start such a cell with '. Leave numbers such as -3.5, +0.2 and a lone - as they are: only text cells get the '.",
         "piTool": "bash",
         "external": "execution",
         "gatewayRetry": "never",
@@ -3044,7 +3044,7 @@ def add_generated_commands(phenos_app: typer.Typer) -> None:  # noqa: C901 - cal
 
     @_sandbox_app.command(
         "bash",
-        help="Run one bash command in the analysis sandbox (no network). inputs/ holds the selected data; files saved in outputs/ are stored as results. Output is cut to 8 KiB (head and tail). A .csv in outputs/ is not kept (invalid_content) when a text cell starts with =, +, - or @; start such a cell with '. Leave numbers such as -3.5, +0.2 and a lone - as they are: only text cells get the '.",
+        help="Run one bash command in the analysis sandbox (no network). inputs/ holds the selected data; files saved in outputs/ are stored as results. Output over 7,168 bytes keeps its first and last 3,584 bytes. A .csv in outputs/ is not kept (invalid_content) when a text cell starts with =, +, - or @; start such a cell with '. Leave numbers such as -3.5, +0.2 and a lone - as they are: only text cells get the '.",
     )
     def _sandbox_bash(
         ctx: typer.Context,

@@ -10,20 +10,20 @@ officially verified.
 Install the Python package or the CLI:
 
 ```bash
-pip install phytoworks==0.1.4
-uv tool install phytoworks==0.1.4
+pip install phytoworks==0.1.5
+uv tool install phytoworks==0.1.5
 ```
 
 Optional features are installed as extras:
 
 ```bash
-pip install 'phytoworks[pandas]==0.1.4'  # telemetry DataFrames
-pip install 'phytoworks[zarr]==0.1.4'     # array and Zarr media
-pip install 'phytoworks[device]==0.1.4'   # Device.listen() MQTT receive loop
+pip install 'phytoworks[pandas]==0.1.5'  # telemetry DataFrames
+pip install 'phytoworks[zarr]==0.1.5'     # array and Zarr media
+pip install 'phytoworks[device]==0.1.5'   # Device.listen() MQTT receive loop
 ```
 
 For a Python project managed by uv, add the base package or the needed extras
-with `uv add`, for example `uv add 'phytoworks[zarr]==0.1.4'`.
+with `uv add`, for example `uv add 'phytoworks[zarr]==0.1.5'`.
 
 ## Quickstart
 
@@ -147,7 +147,7 @@ or `~/.agents/skills/` to use it, and invoke it by name, `/pws-onboarding` or
 To install both skills for Claude Code and Codex without copying folders by hand:
 
 ```bash
-npx skills add phytoworks/python-sdk#v0.1.4
+npx skills add phytoworks/python-sdk#v0.1.5
 ```
 
 ## Documentation

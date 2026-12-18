@@ -7,10 +7,30 @@ All notable changes to `phytoworks` (the Python SDK and the `pws` command line t
 - A change that can break existing code or scripts raises the second number (0.1.x to 0.2.0).
 - A fix raises the third number (0.1.2 to 0.1.3).
 - While the major version is 0, commands and the Python API can change between releases. Pin an exact version when you
-  install, for example `pip install phytoworks==0.1.4`, and read this file before you move to a new one.
+  install, for example `pip install phytoworks==0.1.5`, and read this file before you move to a new one.
 - CPython 3.12 or newer is required. Linux and macOS are supported; native Windows works but is not yet officially
   verified. On a Raspberry Pi OS image that ships Python 3.11, install a newer interpreter with
   `uv python install 3.12`.
+
+## 0.1.5
+
+### Added
+
+- DEPTH arrays accept centimetres: `--unit cm` on `pws data media upload-array` and `unit="cm"` in the Python API.
+  It needs this SDK release and an updated Hub: 0.1.4 and earlier check the unit against the policy they ship with
+  and refuse `cm` before anything is uploaded.
+
+### Changed
+
+- A DEPTH array uploaded without a unit is stored without one. Hub used to record metres for it, so raw sensor
+  counts were shown as metres. `pws data media upload-array` prints a note on stderr when `--unit` is missing; pass
+  `--unit m`, `--unit cm` or `--unit mm` (with `--scale` when the raw values need one) to record the unit. Assets
+  uploaded before this change keep the unit they were stored with. Hub already stores a DEPTH array without a unit
+  when none is sent, and 0.1.4 and earlier send none, so they are stored that way too; this release adds the stderr
+  note.
+- Zarr uploads work against the local QA and E2E stack, whose S3 emulator service is now named `s3`: the SDK swaps
+  that internal host for the public upload address, as it did for `minio` before. 0.1.4 and earlier cannot upload Zarr
+  to that stack, and 0.1.5 no longer recognises the old `minio` name. Production is not affected.
 
 ## 0.1.4
 
